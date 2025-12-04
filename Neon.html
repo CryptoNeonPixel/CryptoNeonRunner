@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Neon Runner</title>
+    <link rel="icon" href="Runner.ico" type="image/x-icon">
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #050011; font-family: 'Segoe UI', monospace; user-select: none; }
+        
+        #ui { position: absolute; top: 20px; left: 20px; color: #00ffff; text-shadow: 0 0 8px #00ffff; pointer-events: none; z-index: 10; }
+        #ui-right { position: absolute; top: 20px; right: 20px; text-align: right; color: #00ffff; text-shadow: 0 0 8px #00ffff; pointer-events: none; z-index: 10; }
+        
+        #center-marker {
+            position: absolute; top: 50%; left: 50%; width: 4px; height: 4px; background: #fff;
+            transform: translate(-50%, -50%); border-radius: 50%; box-shadow: 0 0 5px #fff; z-index: 5; opacity: 0.8;
+        }
+
+        #hud-avatar-panel { position: absolute; bottom: 30px; right: 30px; display: flex; align-items: flex-end; gap: 15px; z-index: 10; pointer-events: none; font-family: 'Courier New', sans-serif; }
+        
+        /* АНИМАЦИЯ АВАТАРА */
+        .avatar-box {
+            width: 90px; height: 90px; border: 2px solid #00ffff; background: rgba(0, 15, 30, 0.8);
+            position: relative; border-radius: 4px; overflow: hidden;
+            animation: avatarPulse 2s ease-in-out infinite;
+        }
+        @keyframes avatarPulse {
+            0%, 100% { box-shadow: 0 0 15px rgba(0, 255, 255, 0.5); }
+            50% { box-shadow: 0 0 25px rgba(0, 255, 255, 0.8), 0 0 35px rgba(0, 255, 255, 0.4); }
+        }
+
+        .avatar-face {
+            width: 100%; height: 100%;
+            background: 
+                radial-gradient(circle at 50% 40%, #00ffff 0%, transparent 15%),
+                radial-gradient(circle at 35% 45%, #fff 0%, transparent 8%),
+                radial-gradient(circle at 65% 45%, #fff 0%, transparent 8%),
+                linear-gradient(180deg, rgba(0,255,255,0.3) 0%, transparent 60%),
+                radial-gradient(circle at 50% 50%, #0a2030 30%, #000 70%);
+            filter: drop-shadow(0 0 8px #00ffff);
+            position: relative;
+        }
+        /* Линия сканирования */
+        .avatar-face::after {
+            content: ''; position: absolute; top: 0; left: 0; width: 100%; height: 2px;
+            background: linear-gradient(90deg, transparent, #00ffff, transparent);
+            animation: scan 3s linear infinite;
+        }
+        @keyframes scan {
+            0% { transform: translateY(0); opacity: 0; }
+            50% { opacity: 1; }
+            100% { transform: translateY(90px); opacity: 0; }
+        }
+
+        /* LVL text glow */
+        .lvl-text {
+            position: absolute; bottom: 2px; right: 4px; font-size: 10px; color: #00ffff; font-weight: bold;
+            animation: levelGlow 1.5s ease-in-out infinite;
+        }
+        @keyframes levelGlow {
+            0%, 100% { text-shadow: 0 0 5px #00ffff; }
+            50% { text-shadow: 0 0 15px #00ffff, 0 0 20px #00ffff; }
+        }
+
+        .stats-box { display: flex; flex-direction: column; gap: 6px; padding-bottom: 2px; }
+        .stat-row { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+        .stat-label { font-size: 12px; font-weight: bold; width: 25px; text-align: right; }
+        
+        .bar-bg { width: 180px; height: 10px; background: #111; border: 1px solid #444; transform: skewX(-15deg); overflow: hidden; }
+        .bar-fill { height: 100%; width: 100%; transition: width 0.2s ease-out; }
+        
+        .hp-fill { background: linear-gradient(90deg, #ff0055, #ff5588); box-shadow: 0 0 10px #ff0055; }
+        .spd-fill { background: linear-gradient(90deg, #ffcc00, #ffee55); box-shadow: 0 0 10px #ffcc00; width: 0%; }
+        
+        .skills-row { display: flex; gap: 8px; margin-top: 5px; justify-content: flex-end; }
+        .skill {
+            width: 30px; height: 30px; border: 1px solid #00ffff; background: rgba(0, 255, 255, 0.1);
+            color: #00ffff; display: flex; align-items: center; justify-content: center;
+            font-size: 12px; font-weight: bold; box-shadow: 0 0 5px rgba(0,255,255,0.3); transform: skewX(-10deg);
+            transition: 0.2s;
+        }
+        .skill.sp { width: 50px; border-color: #ffcc00; color: #ffcc00; background: rgba(255, 204, 0, 0.1); }
+        .skill.cooldown { filter: grayscale(1); opacity: 0.3; border-color: #555 !important; color: #555 !important; }
+        .skill.active { background: #fff !important; color: #000 !important; box-shadow: 0 0 15px #fff; }
+
+        /* ЭКРАНЫ */
+        .overlay-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(5, 0, 15, 0.85); backdrop-filter: blur(5px);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 20; color: white; text-align: center;
+        }
+        #game-over-screen { display: none; border-top: 4px solid #ff0055; border-bottom: 4px solid #ff0055; background: rgba(20, 0, 5, 0.9); }
+        #pause-screen { display: none; border-top: 4px solid #ffcc00; border-bottom: 4px solid #ffcc00; }
+        
+        h1 { margin: 0; font-size: 60px; font-weight: 800; letter-spacing: 5px; text-transform: uppercase; font-style: italic; }
+        .neon-cyan { color: #00ffff; text-shadow: 0 0 20px #00ffff; }
+        .neon-red { color: #ff0055; text-shadow: 0 0 20px #ff0055; }
+        .neon-yellow { color: #ffcc00; text-shadow: 0 0 20px #ffcc00; }
+        
+        p { font-size: 18px; color: #aaddff; margin: 10px 0 30px 0; letter-spacing: 1px; }
+        button {
+            padding: 15px 60px; margin: 10px; background: rgba(0, 255, 255, 0.1); color: #00ffff; border: 2px solid #00ffff;
+            font-size: 20px; font-weight: bold; cursor: pointer; text-transform: uppercase; transition: 0.3s;
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.2);
+        }
+        button:hover { background: #00ffff; color: #000; box-shadow: 0 0 40px #00ffff; }
+        .controls-hint { margin-top: 40px; color: #666; font-size: 12px; text-transform: uppercase; letter-spacing: 2px; }
+    </style>
+</head>
+<body>
+
+<div id="center-marker"></div>
+
+<div id="ui">
+    <div style="font-size: 30px; font-weight: 900; font-style: italic;">SCORE: <span id="score">0</span></div>
+    <div style="color: #ff0055; font-size: 20px; font-weight: bold;">SPD: <span id="speed">0</span> KM/H</div>
+</div>
+
+<div id="ui-right">
+    <div style="font-size: 14px; opacity: 0.8; letter-spacing: 1px;">DATA ORBS</div>
+    <div style="font-size: 30px; font-weight: 900; color: #ffcc00; text-shadow: 0 0 10px #ffcc00;">
+        <span id="orb-count">0</span>
+    </div>
+</div>
+
+<div id="hud-avatar-panel">
+    <div class="stats-box">
+        <div class="stat-row">
+            <div class="bar-bg"><div class="bar-fill hp-fill" id="hud-hp-bar" style="width: 100%"></div></div>
+            <div class="stat-label" style="color:#ff0055">HP</div>
+        </div>
+        <div class="stat-row">
+            <div class="bar-bg"><div class="bar-fill spd-fill" id="hud-spd-bar"></div></div>
+            <div class="stat-label" style="color:#ffcc00">SPD</div>
+        </div>
+        <div class="skills-row">
+            <div class="skill" id="skill-q">Q</div>
+            <div class="skill" id="skill-e">E</div>
+            <div class="skill sp" id="skill-sp">SP</div>
+        </div>
+    </div>
+    <div class="avatar-box">
+        <div class="avatar-face"></div>
+        <div class="lvl-text">LVL.1</div>
+    </div>
+</div>
+
+<div id="start-screen" class="overlay-screen">
+    <h1 class="neon-cyan">NEON RUNNER</h1>
+    <p>Сектор 7 // Подключение...</p>
+    <button id="startBtn">ЗАПУСК</button>
+    <div class="controls-hint">W, S - Бег | SPACE - Прыжок | SHIFT - Рывок | Q - Щит | E - Замедление</div>
+</div>
+
+<div id="pause-screen" class="overlay-screen">
+    <h1 class="neon-yellow">PAUSED</h1>
+    <button id="resumeBtn">ПРОДОЛЖИТЬ</button>
+</div>
+
+<div id="game-over-screen" class="overlay-screen">
+    <h1 class="neon-red">СИГНАЛ ПОТЕРЯН</h1>
+    <p id="death-reason" style="font-size: 14px; color: #ff0055;">СВЯЗЬ ПРЕРВАНА</p>
+    <p>Итоговый счет: <span id="final-score" style="color: #fff; font-weight: bold;">0</span></p>
+    <p style="font-size: 14px; margin-top: -20px;">Собрано сфер: <span id="final-orbs" style="color: #ffcc00;">0</span></p>
+    <button id="restartBtn">ПЕРЕЗАГРУЗКА</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script>
+    const CONFIG = {
+        acceleration: 0.008, frictionGround: 0.92, frictionAir: 0.98,
+        maxSpeed: 0.75, jumpForce: 0.65, gravity: 0.022, cameraHeight: 2.0,
+        fogColor: 0x0b001a, skyColor: 0x050011,
+        neonBlue: 0x00f3ff, neonPink: 0xff0055, neonPurple: 0xbd00ff, neonYellow: 0xffcc00, 
+        neonRed: 0xff0000 
+    };
+
+    let scene, camera, renderer;
+    let platforms = [], bgBuildings = [], items = [];
+    let rainSystem, trafficGrid, shieldMesh;
+    
+    // [FIX] Счетчик кадров стабилизации
+    let stabilizationFrames = 0;
+
+    const skills = {
+        dash: { cooldown: 0, maxCooldown: 120 },
+        shield: { active: false, duration: 300, cooldown: 0, maxCooldown: 600 },
+        slowMo: { active: false, duration: 180, cooldown: 0, maxCooldown: 900 }
+    };
+    let timeScale = 1.0;
+
+    const player = {
+        pos: new THREE.Vector3(0, 10, 0),
+        vel: new THREE.Vector3(0, 0, 0),
+        canJump: false, jumpLocked: false, rotX: 0, rotY: 0,
+        hp: 100, maxHp: 100
+    };
+
+    let keys = { w: false, s: false, space: false, a: false, d: false, q: false, e: false, shift: false };
+    let gameState = 'MENU';
+    let lastZ = -40; 
+    let scoreDistance = 0, scoreBonus = 0, spheresCollected = 0;
+
+    function init() {
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(CONFIG.skyColor);
+        scene.fog = new THREE.FogExp2(CONFIG.fogColor, 0.015);
+
+        camera = new THREE.PerspectiveCamera(85, window.innerWidth / window.innerHeight, 0.1, 600);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const ambient = new THREE.AmbientLight(CONFIG.fogColor, 0.8);
+        scene.add(ambient);
+        const dirLight = new THREE.DirectionalLight(CONFIG.neonPurple, 0.8);
+        dirLight.position.set(-50, 100, -50);
+        scene.add(dirLight);
+        const gridLight = new THREE.PointLight(CONFIG.neonBlue, 1, 200);
+        gridLight.position.set(0, -30, 0);
+        scene.add(gridLight);
+
+        createTrafficFloor();
+        createShieldMesh(); 
+        createWorldInitial();
+        createDigitalRain();
+
+        document.addEventListener('keydown', e => handleKey(e, true));
+        document.addEventListener('keyup', e => handleKey(e, false));
+        document.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('resize', onResize);
+        
+        document.addEventListener('pointerlockchange', () => {
+            if (document.pointerLockElement) {
+                if (gameState === 'PAUSED' || gameState === 'MENU') {
+                    gameState = 'RUNNING';
+                    document.getElementById('pause-screen').style.display = 'none';
+                    document.getElementById('start-screen').style.display = 'none';
+                    document.getElementById('game-over-screen').style.display = 'none';
+                }
+            } else {
+                if (gameState === 'RUNNING') pauseGame();
+            }
+        });
+
+        animate();
+    }
+
+    function createTrafficFloor() {
+        trafficGrid = new THREE.GridHelper(4000, 200, CONFIG.neonPurple, 0x000000);
+        trafficGrid.position.y = -80; 
+        scene.add(trafficGrid);
+    }
+
+    function createShieldMesh() {
+        const geom = new THREE.IcosahedronGeometry(2.5, 2);
+        const mat = new THREE.MeshBasicMaterial({ color: 0x00ffff, wireframe: true, transparent: true, opacity: 0.3 });
+        shieldMesh = new THREE.Mesh(geom, mat);
+        shieldMesh.visible = false;
+        scene.add(shieldMesh);
+    }
+
+    function updateInfiniteGrid() {
+        if (!trafficGrid) return;
+        const cellSize = 20; 
+        trafficGrid.position.x = Math.floor(player.pos.x / cellSize) * cellSize;
+        trafficGrid.position.z = Math.floor(player.pos.z / cellSize) * cellSize;
+    }
+
+    function createWorldInitial() {
+        platforms.forEach(p => scene.remove(p.mesh));
+        bgBuildings.forEach(b => scene.remove(b));
+        items.forEach(b => scene.remove(b.mesh));
+        platforms = []; bgBuildings = []; items = [];
+        
+        lastZ = -40; scoreBonus = 0; spheresCollected = 0;
+        player.hp = player.maxHp;
+        
+        skills.dash.cooldown = 0;
+        skills.shield.active = false; skills.shield.cooldown = 0;
+        skills.slowMo.active = false; skills.slowMo.cooldown = 0;
+        timeScale = 1.0;
+        
+        if(shieldMesh) shieldMesh.visible = false;
+
+        createPlatform(0, -5, 0, 15, 80); 
+        for(let i=0; i<8; i++) generateNextPlatform();
+    }
+
+    function createItem(x, y, z) {
+        const isBad = Math.random() < 0.3;
+        const type = isBad ? 'bad' : 'good';
+        const color = isBad ? CONFIG.neonRed : CONFIG.neonYellow;
+
+        const geometry = new THREE.IcosahedronGeometry(0.8, 0);
+        const material = new THREE.MeshBasicMaterial({ color: color, wireframe: true });
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.set(x, y, z);
+        
+        const innerGeo = new THREE.IcosahedronGeometry(0.4, 0);
+        const innerMat = new THREE.MeshBasicMaterial({ color: isBad ? 0xaa0000 : 0xffffff });
+        mesh.add(new THREE.Mesh(innerGeo, innerMat));
+
+        scene.add(mesh);
+        items.push({ mesh: mesh, active: true, type: type });
+    }
+
+    function createPlatform(x, y, z, w, d) {
+        const h = 60;
+        const geometry = new THREE.BoxGeometry(w, h, d);
+        const material = new THREE.MeshPhongMaterial({ color: 0x050505, emissive: 0x000000, specular: 0x222222, shininess: 80 });
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.set(x, y - h/2, z); 
+        const edges = new THREE.EdgesGeometry(geometry);
+        const color = Math.random() > 0.5 ? CONFIG.neonBlue : CONFIG.neonPink; 
+        const lineMat = new THREE.LineBasicMaterial({ color: color, opacity: 0.8, transparent: true });
+        mesh.add(new THREE.LineSegments(edges, lineMat));
+        scene.add(mesh);
+        platforms.push({ mesh, box: new THREE.Box3().setFromObject(mesh), yLevel: y });
+
+        if (Math.random() > 0.5) {
+            createItem(x + (Math.random()-0.5)*(w*0.6), y + 1.5, z + (Math.random()-0.5)*(d*0.8));
+        }
+        if (Math.random() > 0.3) createBackgroundScenery(z, d);
+    }
+
+    function createBackgroundScenery(z, depth) {
+        const dist = 60 + Math.random() * 50;
+        const side = Math.random() > 0.5 ? 1 : -1;
+        const w = 20 + Math.random() * 30;
+        const h = 100 + Math.random() * 200;
+        const geom = new THREE.BoxGeometry(w, h, depth + Math.random() * 20);
+        const mat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.9 });
+        const mesh = new THREE.Mesh(geom, mat);
+        mesh.position.set(dist * side, -50 + h/2, z); 
+        const edges = new THREE.EdgesGeometry(geom);
+        const lineMat = new THREE.LineBasicMaterial({ color: CONFIG.neonPurple, opacity: 0.15, transparent: true });
+        mesh.add(new THREE.LineSegments(edges, lineMat));
+        scene.add(mesh);
+        bgBuildings.push(mesh);
+    }
+
+    function generateNextPlatform() {
+        const gap = 2 + Math.random() * 5;
+        const w = 8 + Math.random() * 10;
+        const d = 30 + Math.random() * 40;
+        const nextZ = lastZ - (d/2) - gap;
+        createPlatform((Math.random()-0.5)*15, (Math.random()-0.5)*4 - 5, nextZ, w, d);
+        lastZ = nextZ - (d/2);
+
+        if (platforms.length > 15) scene.remove(platforms.shift().mesh);
+        if (bgBuildings.length > 30) scene.remove(bgBuildings.shift());
+        items = items.filter(b => {
+            if (b.mesh.position.z > player.pos.z + 20) { scene.remove(b.mesh); return false; }
+            return true;
+        });
+    }
+
+    function createDigitalRain() {
+        const count = 1500;
+        const geom = new THREE.BufferGeometry();
+        const positions = [];
+        for(let i=0; i<count; i++) positions.push((Math.random()-0.5)*400, Math.random()*200, (Math.random()-0.5)*400);
+        geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        const mat = new THREE.PointsMaterial({ color: 0xaaaaaa, size: 0.8, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending });
+        rainSystem = new THREE.Points(geom, mat);
+        scene.add(rainSystem);
+    }
+
+    function handleKey(e, pressed) {
+        const code = e.code.toLowerCase();
+        if(code === 'keyw') keys.w = pressed;
+        if(code === 'keys') keys.s = pressed;
+        if(code === 'space') keys.space = pressed;
+        if(code === 'keya') keys.a = pressed;
+        if(code === 'keyd') keys.d = pressed;
+        if(code === 'keyq') keys.q = pressed;
+        if(code === 'keye') keys.e = pressed;
+        if(code === 'shiftleft') keys.shift = pressed;
+    }
+
+    function onMouseMove(e) {
+        if (gameState !== 'RUNNING') return;
+        
+        // [FIX] Блокируем мышь на 15 кадров после рестарта
+        if (stabilizationFrames > 0) return;
+
+        player.rotY -= e.movementX * 0.002;
+        player.rotX -= e.movementY * 0.002;
+        player.rotX = Math.max(-1.5, Math.min(1.5, player.rotX));
+    }
+
+    function updatePhysics() {
+        if (keys.shift && keys.w && skills.dash.cooldown === 0) {
+            const dashVec = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0,1,0), player.rotY);
+            player.vel.add(dashVec.multiplyScalar(1.5)); 
+            skills.dash.cooldown = skills.dash.maxCooldown;
+        }
+        
+        if (keys.q && skills.shield.cooldown === 0 && !skills.shield.active) {
+            skills.shield.active = true;
+            skills.shield.cooldown = skills.shield.maxCooldown;
+            shieldMesh.visible = true;
+        }
+        
+        if (keys.e && skills.slowMo.cooldown === 0 && !skills.slowMo.active) {
+            skills.slowMo.active = true;
+            skills.slowMo.cooldown = skills.slowMo.maxCooldown;
+            timeScale = 0.5;
+        }
+
+        if (skills.dash.cooldown > 0) skills.dash.cooldown--;
+        
+        if (skills.shield.active) {
+            skills.shield.duration--;
+            if (skills.shield.duration <= 0) {
+                skills.shield.active = false; skills.shield.duration = 300; shieldMesh.visible = false;
+            }
+        } else if (skills.shield.cooldown > 0) skills.shield.cooldown--;
+
+        if (skills.slowMo.active) {
+            skills.slowMo.duration--;
+            if (skills.slowMo.duration <= 0) {
+                skills.slowMo.active = false; skills.slowMo.duration = 180; timeScale = 1.0;
+            }
+        } else if (skills.slowMo.cooldown > 0) skills.slowMo.cooldown--;
+
+        const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0,1,0), player.rotY);
+        const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0,1,0), player.rotY);
+        
+        const inputVec = new THREE.Vector3(0,0,0);
+        if (keys.w) inputVec.add(forward);
+        if (keys.s) inputVec.add(forward.clone().negate().multiplyScalar(0.6));
+        if (keys.a) inputVec.add(right.clone().negate().multiplyScalar(0.7));
+        if (keys.d) inputVec.add(right.multiplyScalar(0.7));
+
+        if (inputVec.length() > 0) {
+            inputVec.normalize().multiplyScalar(CONFIG.acceleration * timeScale);
+            player.vel.add(inputVec);
+        }
+
+        const friction = player.canJump ? CONFIG.frictionGround : CONFIG.frictionAir;
+        player.vel.x *= Math.pow(friction, timeScale); 
+        player.vel.z *= Math.pow(friction, timeScale);
+
+        const speedXZ = Math.sqrt(player.vel.x**2 + player.vel.z**2);
+        const speedPercent = Math.min((speedXZ / CONFIG.maxSpeed) * 100, 100);
+        document.getElementById('hud-spd-bar').style.width = speedPercent + '%';
+
+        if (speedXZ > CONFIG.maxSpeed) {
+            const ratio = CONFIG.maxSpeed / speedXZ;
+            player.vel.x *= ratio; player.vel.z *= ratio;
+        }
+
+        player.vel.y -= CONFIG.gravity * timeScale;
+        
+        const frameVel = player.vel.clone().multiplyScalar(timeScale);
+        const nextPos = player.pos.clone().add(frameVel);
+
+        let onGround = false;
+        const feetPos = nextPos.clone(); feetPos.y -= CONFIG.cameraHeight;
+
+        for (let p of platforms) {
+            if (feetPos.x > p.box.min.x-1 && feetPos.x < p.box.max.x+1 && feetPos.z > p.box.min.z-1 && feetPos.z < p.box.max.z+1) {
+                if (player.vel.y <= 0 && feetPos.y <= p.yLevel+0.5 && feetPos.y >= p.yLevel-2.0) {
+                    onGround = true; player.vel.y = 0; nextPos.y = p.yLevel + CONFIG.cameraHeight;
+                    if (player.vel.y < -0.5) camera.position.y -= 0.2; 
+                }
+            }
+        }
+
+        items.forEach(b => {
+            if (b.active) {
+                b.mesh.rotation.x += 0.02 * timeScale; 
+                b.mesh.rotation.y += 0.03 * timeScale;
+                if (player.pos.distanceTo(b.mesh.position) < 2.0) {
+                    if (b.type === 'good') {
+                        b.active = false; b.mesh.visible = false;
+                        scoreBonus += 100; spheresCollected++;
+                    } else {
+                        if (skills.shield.active) {
+                            b.active = false; b.mesh.visible = false;
+                            skills.shield.active = false; skills.shield.duration = 300;
+                            shieldMesh.visible = false;
+                        } else {
+                            b.active = false; b.mesh.visible = false;
+                            player.hp -= 34;
+                            if (player.hp < 0) player.hp = 0;
+                            camera.position.x += (Math.random()-0.5)*2;
+                        }
+                    }
+                }
+            }
+        });
+
+        player.pos.copy(nextPos);
+        player.canJump = onGround;
+
+        if (onGround) {
+            if (keys.space && !player.jumpLocked) {
+                player.vel.y = CONFIG.jumpForce;
+                if (keys.w) player.vel.add(forward.multiplyScalar(0.05));
+                player.jumpLocked = true;
+            }
+            if (!keys.space) player.jumpLocked = false;
+        }
+
+        if (player.pos.y < -30) triggerGameOver("ВЫ УПАЛИ");
+        if (player.hp <= 0) triggerGameOver("СИСТЕМА РАЗРУШЕНА");
+        
+        if (skills.shield.active) {
+            shieldMesh.position.copy(player.pos);
+            shieldMesh.rotation.y += 0.05;
+        }
+    }
+
+    function updateCamera() {
+        // [FIX] Стабилизация камеры после рестарта
+        if (stabilizationFrames > 0) {
+            camera.position.set(0, 10, 0);
+            camera.rotation.set(0, 0, 0);
+            camera.quaternion.set(0, 0, 0, 1);
+            player.rotX = 0; player.rotY = 0;
+            stabilizationFrames--;
+            return;
+        }
+
+        camera.position.copy(player.pos);
+        if (player.canJump) {
+            const spd = Math.sqrt(player.vel.x**2 + player.vel.z**2);
+            if (spd > 0.1) camera.position.y += Math.sin(Date.now()*0.015)*(spd*0.4);
+        }
+        const q = new THREE.Quaternion();
+        q.setFromEuler(new THREE.Euler(player.rotX, player.rotY, 0, 'YXZ'));
+        camera.quaternion.copy(q);
+    }
+
+    function animateRain() {
+        if(!rainSystem) return;
+        const positions = rainSystem.geometry.attributes.position.array;
+        for(let i=1; i<positions.length; i+=3) {
+            positions[i] -= 0.8 * timeScale; 
+            if (positions[i] < player.pos.y - 50) positions[i] = player.pos.y + 100;
+        }
+        rainSystem.geometry.attributes.position.needsUpdate = true;
+        rainSystem.position.x = player.pos.x; rainSystem.position.z = player.pos.z;
+    }
+
+    function updateHUD() {
+        scoreDistance = Math.floor(Math.abs(player.pos.z));
+        document.getElementById('score').innerText = scoreDistance + scoreBonus;
+        document.getElementById('orb-count').innerText = spheresCollected;
+        
+        const speedXZ = Math.sqrt(player.vel.x**2 + player.vel.z**2);
+        const speedPercent = Math.min((speedXZ / CONFIG.maxSpeed) * 100, 100);
+        document.getElementById('speed').innerText = Math.floor(speedXZ * 120);
+        document.getElementById('hud-spd-bar').style.width = speedPercent + '%';
+        document.getElementById('hud-hp-bar').style.width = player.hp + "%";
+        
+        const qI = document.getElementById('skill-q');
+        const eI = document.getElementById('skill-e');
+        const sI = document.getElementById('skill-sp');
+        
+        if (skills.shield.active) qI.className = "skill active";
+        else if (skills.shield.cooldown > 0) qI.className = "skill cooldown";
+        else qI.className = "skill";
+        
+        if (skills.slowMo.active) eI.className = "skill active";
+        else if (skills.slowMo.cooldown > 0) eI.className = "skill cooldown";
+        else eI.className = "skill";
+        
+        if (skills.dash.cooldown > 0) sI.className = "skill sp cooldown";
+        else sI.className = "skill sp";
+    }
+
+    function pauseGame() {
+        gameState = 'PAUSED';
+        document.getElementById('pause-screen').style.display = 'flex';
+        keys = { w: false, s: false, space: false, a: false, d: false, q: false, e: false, shift: false };
+    }
+    
+    function resumeGame() {
+        const promise = document.body.requestPointerLock();
+        if (promise) promise.catch(e => console.warn(e));
+    }
+
+    function triggerGameOver(reason = "СИГНАЛ ПОТЕРЯН") {
+        gameState = 'GAMEOVER';
+        document.exitPointerLock();
+        document.getElementById('game-over-screen').style.display = 'flex';
+        document.getElementById('death-reason').innerText = reason;
+        document.getElementById('final-score').innerText = Math.floor(scoreDistance + scoreBonus);
+        document.getElementById('final-orbs').innerText = spheresCollected;
+    }
+
+    function restartGame() {
+        // [FIX] Обновляем время рестарта
+        lastRestartTime = Date.now();
+        
+        // Сначала переходим в состояние меню чтобы остановить игровой цикл
+        gameState = 'MENU';
+
+        // Сброс физики
+        player.pos.set(0, 10, 0); 
+        player.vel.set(0, 0, 0);
+        player.rotX = 0; 
+        player.rotY = 0;
+        player.jumpLocked = false;
+        
+        // Сброс камеры
+        camera.position.set(0, 10, 0);
+        camera.rotation.set(0, 0, 0);
+        const q = new THREE.Quaternion();
+        q.setFromEuler(new THREE.Euler(0, 0, 0, 'YXZ'));
+        camera.quaternion.copy(q);
+        
+        createWorldInitial();
+        updateInfiniteGrid();
+        
+        document.getElementById('game-over-screen').style.display = 'none';
+        document.getElementById('start-screen').style.display = 'none';
+        
+        // [FIX] Задержка чтобы камера успела обновиться несколько кадров
+        setTimeout(() => {
+            const promise = document.body.requestPointerLock();
+            if (promise) promise.catch(e => console.warn(e));
+        }, 100);
+    }
+
+    function animate() {
+        requestAnimationFrame(animate);
+
+        if (gameState === 'RUNNING') {
+            if (Math.abs(player.pos.z - lastZ) < 300) generateNextPlatform();
+            updatePhysics();
+            updateCamera();
+            updateInfiniteGrid(); 
+            animateRain();
+            updateHUD();
+
+        } else if (gameState === 'PAUSED') {
+            // Pause
+        } else {
+            const t = Date.now() * 0.0002;
+            camera.position.set(Math.sin(t)*60, 40, Math.cos(t)*60);
+            camera.lookAt(0, -10, 0);
+            animateRain();
+        }
+
+        renderer.render(scene, camera);
+    }
+
+    function onResize() {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    document.getElementById('startBtn').addEventListener('click', restartGame);
+    document.getElementById('restartBtn').addEventListener('click', restartGame);
+    document.getElementById('resumeBtn').addEventListener('click', resumeGame);
+
+    init();
+</script>
+</body>
+</html>
